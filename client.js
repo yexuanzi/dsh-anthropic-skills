@@ -32,9 +32,6 @@ window.__ModuleLoader__.load({
      */
     const ACTION_TIMEOUT_MS = 660_000
 
-    /** 需要长时间下载的动作；其余动作仍按读请求的节奏。 */
-    const SLOW_ACTIONS = new Set(['install', 'update', 'check', 'conflicts'])
-
     /**
      * 主题 token。写死回退色只为“token 被改名时仍能看”，正常情况全部走主题。
      * 前缀 dsw-alias-* 是 DSH 0.2.x 的真实 token。
@@ -76,6 +73,14 @@ window.__ModuleLoader__.load({
       conflicts: '检测冲突',
       detecting: '检测中…',
       updateAll: '更新已安装',
+      installRecommended: '一键安装推荐',
+      installRecommendedBusy: '安装推荐中…',
+      probe: '测速',
+      probing: '测速中…',
+      mirrorDirect: '直连',
+      mirrorUnknown: '未探测',
+      mirrorOff: '加速关闭',
+      mirrorProbing: '探测中…',
       refresh: '刷新',
       loading: '加载技能状态…',
       loadFailed: '读取技能状态失败',
@@ -98,6 +103,7 @@ window.__ModuleLoader__.load({
     /** 动作 → 中文名，用于“处理中：…”提示。 */
     const ACTION_LABELS = {
       install: '安装',
+      installRecommended: '安装推荐技能',
       update: '更新',
       enable: '启用',
       disable: '停用',
@@ -105,7 +111,22 @@ window.__ModuleLoader__.load({
       adopt: '接管',
       check: '检查更新',
       conflicts: '检测冲突',
+      probe: '下载地址测速',
       autoUpdate: '切换自动更新',
+    }
+
+    /** 需要长时间下载的动作；其余动作仍按读请求的节奏。 */
+    const SLOW_ACTIONS = new Set(['install', 'update', 'installRecommended', 'check', 'conflicts', 'probe'])
+
+    /** 加速地址状态的一句话描述。 */
+    const describeMirror = (mirror) => {
+      if (!mirror) return TEXT.mirrorUnknown
+      if (mirror.mode === 'off') return TEXT.mirrorOff
+      if (mirror.probing) return TEXT.mirrorProbing
+      if (mirror.id === '' && (mirror.label === '' || mirror.label === undefined)) return TEXT.mirrorUnknown
+      const name = mirror.id === 'direct' ? TEXT.mirrorDirect : (mirror.label || mirror.id)
+      // 只探测过、还没真正下载成功：标注出来，别让人以为已经验证过。
+      return mirror.verified === false ? `${name}（预选）` : name
     }
 
     const toneColor = (tone) => (tone === 'ok'
@@ -573,18 +594,28 @@ window.__ModuleLoader__.load({
     function noticeFor(action, result) {
       switch (action) {
         case 'install':
-        case 'update': {
+        case 'update':
+        case 'installRecommended': {
           const done = result?.installed ?? []
           const failed = result?.failed ?? []
           const warnings = result?.warnings ?? []
-          const verb = action === 'install' ? '安装' : '更新'
+          const skipped = result?.skipped ?? []
+          const verb = action === 'install' ? '安装' : action === 'update' ? '更新' : '一键安装推荐'
           const details = [
             ...failed.map((item) => `${item.name}：${item.error}`),
+            ...skipped.map((item) => `${item.name}：${item.reason}`),
             ...warnings.map((item) => `同名提醒 · ${item.summary}`),
           ]
+          let text = `${verb}完成 ${done.length} 个`
+          if (failed.length > 0) text += `，失败 ${failed.length} 个`
+          if (skipped.length > 0) text += `，跳过 ${skipped.length} 个`
+          // 一个推荐都没装成（全都已安装）时，别让用户以为出错了。
+          if (done.length === 0 && failed.length === 0 && skipped.length > 0) {
+            text = `推荐的技能都已安装，无需重复操作（${skipped.length} 个）`
+          }
           return {
             tone: failed.length > 0 ? 'danger' : warnings.length > 0 ? 'warn' : 'ok',
-            text: `${verb}完成 ${done.length} 个${failed.length > 0 ? `，失败 ${failed.length} 个` : ''}`,
+            text,
             details,
           }
         }
@@ -593,6 +624,17 @@ window.__ModuleLoader__.load({
           return result?.changed
             ? { tone: 'ok', text: `发现新版本 ${String(result?.sha).slice(0, 7)}` }
             : { tone: 'ok', text: '已是最新' }
+        case 'probe': {
+          const names = result?.candidates ?? []
+          if (result?.mode === 'off') return { tone: 'ok', text: '加速地址已关闭，只走直连' }
+          return {
+            tone: names.length > 0 ? 'ok' : 'warn',
+            text: names.length > 0
+              ? `测速完成，优先使用 ${String(result?.label || names[0])}`
+              : '所有加速地址都没通过探测，将按默认顺序逐个尝试',
+            details: names.length > 0 ? [`候选顺序：${names.join(' → ')}`] : [],
+          }
+        }
         case 'conflicts': {
           const found = result?.conflicts ?? []
           return {
@@ -707,6 +749,9 @@ window.__ModuleLoader__.load({
       ].filter(Boolean).join(' · ')
 
       const conflicts = Array.isArray(data.conflicts) ? data.conflicts : []
+      const recommendedPending = Number(data.recommended?.pending ?? 0)
+      const recommendedTotal = Number(data.recommended?.total ?? 0)
+      const mirrorLabel = describeMirror(data.mirror)
       const busyText = busy
         ? `处理中：${ACTION_LABELS[busy.action] ?? busy.action}${busy.name ? ` ${busy.name}` : ''}`
         : ''
@@ -716,7 +761,8 @@ window.__ModuleLoader__.load({
           h('div', null,
             h('h3', { style: S.title }, TEXT.title),
             h('p', { style: S.sub }, `来源 ${data.source?.label ?? '未知'}@${data.source?.ref ?? '?'} · ${summary}`),
-            h('p', { style: S.faint }, `${TEXT.skillDirectory} ${data.paths?.skillsRoot ?? ''}`),
+            h('p', { style: S.faint },
+              `${TEXT.skillDirectory} ${data.paths?.skillsRoot ?? ''} · 下载线路 ${mirrorLabel}`),
           ),
           h('div', { style: S.toolbar },
             h('span', { style: S.statusRow },
@@ -732,6 +778,15 @@ window.__ModuleLoader__.load({
                 : null,
             ),
             h(Button, {
+              tone: recommendedPending > 0 ? 'primary' : 'plain',
+              busy: busy?.action === 'installRecommended',
+              disabled: Boolean(busy) || recommendedPending === 0,
+              title: recommendedPending === 0
+                ? `推荐技能（共 ${recommendedTotal} 个）都已安装`
+                : `一次装好还没安装的 ${recommendedPending} 个推荐技能`,
+              onClick: () => act('installRecommended'),
+            }, busy?.action === 'installRecommended' ? TEXT.installRecommendedBusy : TEXT.installRecommended),
+            h(Button, {
               busy: busy?.action === 'check' && busy.name === '',
               disabled: Boolean(busy),
               onClick: () => act('check'),
@@ -741,6 +796,12 @@ window.__ModuleLoader__.load({
               disabled: Boolean(busy),
               onClick: () => act('conflicts'),
             }, busy?.action === 'conflicts' ? TEXT.detecting : TEXT.conflicts),
+            h(Button, {
+              busy: busy?.action === 'probe',
+              disabled: Boolean(busy),
+              title: '重新探测下载地址，选出最快的线路',
+              onClick: () => act('probe'),
+            }, busy?.action === 'probe' ? TEXT.probing : TEXT.probe),
             h(Button, {
               disabled: Boolean(busy) || counts.installed === 0,
               title: counts.installed === 0 ? '还没有安装任何技能' : '更新全部已安装技能',

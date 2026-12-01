@@ -38,15 +38,28 @@ async function buildArchives(t) {
   return { a: await build('A'), b: await build('B') }
 }
 
-/** 注入的 http 层：把下载变成复制本地 tar，把 API 变成返回当前 sha。 */
+/**
+ * 注入的 http 层：把下载变成复制本地 tar，把 API 变成返回当前 sha。
+ *
+ * 探测一律“直连最快”，这样下载仍然走原始地址，测试不依赖加速站的排序；
+ * 需要验证加速回退的用例会自己传 http。
+ */
 function fakeHttp(archives, shaRef) {
   return {
     async downloadFile(_url, destination) {
       await cp(archives[shaRef.archive], destination)
     },
     extractTarGz,
+    async probeUrl(url) {
+      // 直连（原始 codeload 地址）给最快耗时，确保排序后仍在第一位。
+      const direct = url.startsWith('https://codeload.github.com/')
+      return { ok: true, status: 206, elapsed: direct ? 10 : 5_000, bytes: 16_384 }
+    },
     async fetchJson() {
       return { sha: shaRef.sha }
+    },
+    async fetchText() {
+      return { status: 200, body: '' }
     },
   }
 }
@@ -381,19 +394,24 @@ test('状态落盘是合法 JSON，且不残留临时文件', async (t) => {
   assert.equal(entries.some((name) => name.endsWith('.tmp')), false)
 })
 
+/** 只有 API 会失败、atom 也拿不到内容的 http 层。 */
+function offlineHttp({ status }) {
+  return {
+    downloadFile: async () => {},
+    extractTarGz: async () => {},
+    probeUrl: async () => ({ ok: false, status: 0, elapsed: 5_000, bytes: 0 }),
+    fetchJson: async () => { throw new HttpError('GitHub 接口被限流', { status }) },
+    fetchText: async () => { throw new Error('网络不可达') },
+  }
+}
+
 test('GitHub 限流时给出可操作的提示，且不改状态', async (t) => {
   const home = await makeHome(t)
   const hub = createHub({
     config: { home },
     logger: QUIET,
     listAvailable: async () => [],
-    http: {
-      downloadFile: async () => {},
-      extractTarGz: async () => {},
-      fetchJson: async () => {
-        throw new HttpError('GitHub 接口被限流', { status: 403 })
-      },
-    },
+    http: offlineHttp({ status: 403 }),
   })
 
   await hub.setAutoUpdate(true)
@@ -410,11 +428,7 @@ test('上游错误映射成限流状态码，而不是 500', async (t) => {
     config: { home },
     logger: QUIET,
     listAvailable: async () => [],
-    http: {
-      downloadFile: async () => {},
-      extractTarGz: async () => {},
-      fetchJson: async () => { throw new HttpError('被限流', { status: 429 }) },
-    },
+    http: offlineHttp({ status: 429 }),
   })
   await assert.rejects(hub.check(), (error) => {
     assert.equal(statusOf(error), 429)
@@ -422,8 +436,7 @@ test('上游错误映射成限流状态码，而不是 500', async (t) => {
   })
 })
 
-test('state.json 丢失时从 .bak 恢复记账', async (t) => {
-  const archives = await buildArchives(t)
+test('state.json 丢失时从 .bak 恢复记账', async (t) => {  const archives = await buildArchives(t)
   const home = await makeHome(t)
   const hub = makeHub(home, { archives })
   await hub.install(['pdf'])
@@ -437,4 +450,127 @@ test('state.json 丢失时从 .bak 恢复记账', async (t) => {
   const snap = await restored.snapshot()
   assert.equal(snap.counts.installed, 1, '应能从 .bak 读回记账')
   assert.equal(await readFile(statePath, 'utf8'), text, '恢复后应写回正式文件')
+})
+
+test('一键安装推荐：只装推荐评级里还没装的，已装的跳过', async (t) => {
+  const archives = await buildArchives(t)
+  const home = await makeHome(t)
+  const hub = makeHub(home, { archives })
+
+  // 先手动装一个推荐技能，一键安装应当把它算作“跳过”而不是重下。
+  await hub.install(['pdf'])
+
+  const result = await hub.installRecommended()
+  // 夹具里只有 pdf / canvas-design / frontend-design 三个技能目录，其余推荐技能会失败。
+  assert.ok(result.installed.includes('canvas-design'))
+  assert.ok(result.installed.includes('frontend-design'))
+  assert.equal(result.installed.includes('pdf'), false, '已安装的不应重复下载')
+  assert.ok(result.skipped.some((item) => item.name === 'pdf' && item.reason === '已安装'))
+  // 来源里缺目录的推荐技能要被记为失败，而不是让整批中断。
+  assert.ok(result.failed.length > 0)
+  assert.ok(await isDirectory(join(home, 'skills', 'canvas-design')))
+})
+
+test('一键安装推荐：全都装好后不再下载，全部计入跳过', async (t) => {
+  const home = await makeHome(t)
+  // 直接铺好“所有推荐技能都已安装”的现场：目录 + 记账，验证不会再触发下载。
+  const recommended = ['pdf', 'canvas-design', 'frontend-design', 'web-artifacts-builder',
+    'theme-factory', 'algorithmic-art', 'doc-coauthoring', 'mcp-builder']
+  const skills = {}
+  for (const name of recommended) {
+    const directory = join(home, 'skills', name)
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(directory, 'SKILL.md'), `# ${name}\n`, 'utf8')
+    skills[name] = { installed: true, enabled: true, sha: '', ref: 'main', source: 'anthropics/skills' }
+  }
+  await mkdir(join(home, 'anthropic-skills'), { recursive: true })
+  await writeFile(
+    join(home, 'anthropic-skills', 'state.json'),
+    JSON.stringify({ version: 1, autoUpdate: true, remoteSha: '', checkedAt: 0, skills }),
+    'utf8',
+  )
+
+  let downloaded = 0
+  const hub = createHub({
+    config: { home },
+    logger: QUIET,
+    listAvailable: async () => [],
+    http: {
+      downloadFile: async () => { downloaded += 1 },
+      extractTarGz: async () => {},
+      probeUrl: async () => ({ ok: true, status: 206, elapsed: 100, bytes: 16_384 }),
+      fetchJson: async () => ({ sha: '' }),
+      fetchText: async () => ({ status: 200, body: '' }),
+    },
+  })
+
+  const result = await hub.installRecommended()
+  assert.deepEqual(result.installed, [])
+  assert.equal(result.failed.length, 0)
+  assert.equal(result.skipped.length, recommended.length)
+  assert.equal(downloaded, 0, '都已经装好就不该再下载整仓库')
+})
+
+test('一键安装推荐：未托管的同名目录要被跳过而不是让整批失败', async (t) => {
+  const archives = await buildArchives(t)
+  const home = await makeHome(t)
+  const unmanaged = join(home, 'skills', 'canvas-design')
+  await mkdir(unmanaged, { recursive: true })
+  await writeFile(join(unmanaged, 'SKILL.md'), '# 用户自备\n', 'utf8')
+
+  const hub = makeHub(home, { archives })
+  const result = await hub.installRecommended()
+  assert.ok(result.skipped.some((item) => item.name === 'canvas-design' && /未托管/.test(item.reason)))
+  assert.equal(result.installed.includes('canvas-design'), false)
+  // 用户自备的内容不能被覆盖
+  assert.equal(await readFile(join(unmanaged, 'SKILL.md'), 'utf8'), '# 用户自备\n')
+})
+
+test('check：API 不通时退回 atom feed 取 commit', async (t) => {
+  const home = await makeHome(t)
+  const sha = 'e'.repeat(40)
+  const hub = createHub({
+    config: { home },
+    logger: QUIET,
+    listAvailable: async () => [],
+    http: {
+      downloadFile: async () => {},
+      extractTarGz: async () => {},
+      // 直连 probe 最快，atom 也走直连。
+      probeUrl: async (url) => ({ ok: true, status: 206, elapsed: url.startsWith('https://codeload.') ? 10 : 900, bytes: 16_384 }),
+      fetchJson: async () => { throw new HttpError('连不上 api.github.com') },
+      fetchText: async () => ({
+        status: 200,
+        body: `<feed><entry><id>tag:github.com,2008:Grit::Commit/${sha}</id></entry></feed>`,
+      }),
+    },
+  })
+
+  const checked = await hub.check()
+  assert.equal(checked.sha, sha)
+  assert.match(checked.via, /atom|GitHub|直连/i)
+  assert.equal((await readState(home)).remoteSha, sha)
+})
+
+test('check：atom 也是 200 错误页时不能误判成有 commit', async (t) => {
+  const home = await makeHome(t)
+  const hub = createHub({
+    config: { home },
+    logger: QUIET,
+    listAvailable: async () => [],
+    http: {
+      downloadFile: async () => {},
+      extractTarGz: async () => {},
+      probeUrl: async () => ({ ok: true, status: 206, elapsed: 100, bytes: 16_384 }),
+      fetchJson: async () => { throw new HttpError('连不上') },
+      fetchText: async () => ({ status: 200, body: '<html><body>请稍后再试</body></html>' }),
+    },
+  })
+  // 先落一次盘，才能确认失败时状态没被改。
+  await hub.setAutoUpdate(true)
+  const before = await readState(home)
+  await assert.rejects(hub.check(), /拿不到最新的 commit/)
+  const after = await readState(home)
+  assert.equal(after.remoteSha, '')
+  assert.equal(after.checkedAt, before.checkedAt)
 })

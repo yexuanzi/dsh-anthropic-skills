@@ -13,9 +13,35 @@ An Agent Skills manager for DeepSeek Harness: install, preview, toggle, update, 
 | 更新 | 比对 GitHub commit sha，只在有变化时重新下载；支持单个更新与「更新已安装」 |
 | 自动更新 | 定时（默认 6 小时，±10% 抖动）检查，仅更新已安装的技能；界面可随时开关 |
 | 预览 | 点技能名在该行下方直接渲染 `SKILL.md`（标题、列表、代码块、引用） |
+| 一键安装推荐 | 顶部「一键安装推荐」把评级为**推荐**且还没装的技能一次装好；已装的跳过，来源里缺目录的记为失败，不会让整批中断 |
+| **自动加速** | GitHub 不通时自动探测可用加速地址并按实测速度切换；成功后记住该线路，下次直接用。面板可手动「测速」 |
 | 冲突检测 | 按技能名比对本机已有技能：插件自带（如 `office-*`）、其他文件系统根（agents 根、项目级）、技能目录里未托管的同名目录 |
 | 安全删除 | 卸载需二次确认，且只删本插件安装的技能；未托管的同名目录只能「接管」，不会被误删 |
 | 状态以磁盘为准 | 目录被手工挪走时显示「目录缺失」并可一键重装，不会假装仍在启用 |
+
+## 自动加速怎么工作
+
+GitHub 在国内经常「能连上、下不动」：`codeload.github.com` 握手正常、HEAD 也返回 200，但真正下载时速率极低甚至卡死。所以判定标准不是「连不连得上」，而是**能不能真把字节传下来**：
+
+1. 安装/更新前并发探测直连与内置加速站，每个地址发一次带 `Range` 的 GET，只取前 16 KB；拿不到 4 KB 的一律淘汰（能挡掉「200 + 错误页」这种假可用）。
+2. 按实测耗时排序，从最快的开始下载；带 `--speed-limit 4096 --speed-time 20`，卡住的连接会很快让位给下一个候选。
+3. 下载成功的地址写进 `state.json`，下次直接排在第一位，不必重新探测，也不会再被慢速直连挡一次。
+4. 记住的地址失效时自动作废重探；探测结论 10 分钟过期。
+5. `check`（查最新 commit）也是三级回退：官方 API → `commits/<ref>.atom` → atom 走加速站。所以 API 被墙时仍能判断有没有新版本。
+
+加速站只拿到仓库的公开地址；**GitHub 令牌只发给 `api.github.com` 直连，绝不会出现在加速站请求里**。
+
+配置：
+
+```yaml
+config:
+  mirror: auto        # auto（默认，自动探测）| off（只走直连）| https://你的加速前缀/
+  mirrors:            # 可选：覆盖内置列表；字符串或 { id, label, prefix }
+    - https://gh-proxy.com/
+    - https://ghfast.top/
+```
+
+面板顶部的「下载线路」会显示当前线路：`直连`、`gh-proxy.com`（已实际下载成功）、`gh-proxy.com（预选）`（只是测速更快，还没真正下过）。
 
 ## 冲突检测怎么判
 
@@ -39,7 +65,7 @@ An Agent Skills manager for DeepSeek Harness: install, preview, toggle, update, 
 - 点技能名展开 `SKILL.md` 预览，停用状态也能预览。
 
 Agent 侧工具 `anthropic_skills` 支持：
-`list`、`install`、`remove`、`enable`、`disable`、`update`、`check`、`preview`、`adopt`、`autoUpdate`、`conflicts`。
+`list`、`install`、`installRecommended`、`remove`、`enable`、`disable`、`update`、`check`、`preview`、`adopt`、`autoUpdate`、`conflicts`、`probe`。
 
 ## 配置
 
@@ -51,6 +77,7 @@ Agent 侧工具 `anthropic_skills` 支持：
     checkIntervalHours: 6   # 检查间隔（1–168）
     ref: main               # 来源分支、tag 或 commit sha
     home: ""                # 可选：覆盖 DSH_HOME（默认按 DSH_HOME → ~/.dsh 推导）
+    mirror: auto            # auto | off | 自定义加速前缀，见下文
 ```
 
 界面里的自动更新开关会写入 `state.json`，优先于配置里的默认值。
@@ -82,11 +109,12 @@ Agent 侧工具 `anthropic_skills` 支持：
 
 ```
 index.js            装配入口：读配置、建仓库、挂路由/工具/定时器
-lib/hub.js          业务核心：安装、更新、开关、卸载、接管、检查、预览、冲突
+lib/hub.js          业务核心：安装、一键安装推荐、更新、开关、卸载、接管、检查、预览、冲突
+lib/mirror.js       加速地址探测、排序与下载回退（含记忆与 TTL）
 lib/state.js        state.json 读写（原子落盘、.bak 恢复、损坏留档、字段校验）
 lib/inventory.js    本地技能清单与同名冲突判定（含并发去重）
 lib/fs.js           文件系统原语（原子替换、暂存清理、路径边界、限量读取、移动降级）
-lib/http.js         curl / tar 封装，错误映射与 Windows Schannel 兼容
+lib/http.js         curl / tar 封装，探活、错误映射与 Windows Schannel 兼容
 lib/routes.js       两条同源 JSON 路由（方法/类型/体积/跨站校验）
 lib/actions.js      动作表与中文摘要，路由与 agent 工具共用
 lib/tool.js         anthropic_skills 工具定义
@@ -103,10 +131,10 @@ test/               Node 内置 test runner 的单元与集成测试
 
 ```bash
 node --check index.js && node --check client.js
-node --test          # 33 个用例：安装/开关/更新/预览/冲突/损坏恢复/文件系统/路由/工具/调度
+node --test          # 47 个用例：安装/一键推荐/开关/更新/预览/冲突/加速探测/损坏恢复/文件系统/路由/工具/调度
 ```
 
-测试不联网：用本地 `tar.gz` 冒充 GitHub 来源，用注入的 http 层替换下载与 API，每个用例独立的临时 `DSH_HOME`；装配测试用 `scheduler: false` 关掉定时器。
+测试不联网：用本地 `tar.gz` 冒充 GitHub 来源，用注入的 http 层替换下载、探测与 API，每个用例独立的临时 `DSH_HOME`；装配测试用 `scheduler: false` 关掉定时器。
 
 打包后让 DSH 重装：
 
@@ -117,7 +145,9 @@ npm pack --pack-destination /path/to/plugins .
 
 ## 已知限制
 
-- GitHub 匿名 API 每小时 60 次（`/repos/{owner}/{repo}/commits/{ref}`），频繁检查可能被限流；设置 `GITHUB_TOKEN` 或 `GH_TOKEN` 环境变量可提高额度。
+- GitHub 匿名 API 每小时 60 次（`/repos/{owner}/{repo}/commits/{ref}`），频繁检查可能被限流；设置 `GITHUB_TOKEN` 或 `GH_TOKEN` 环境变量可提高额度。被限流时会自动改用 atom feed，但额度耗尽后仍会提示稍后再试。
+- 内置加速站是第三方公共站点，寿命不一；探测会过滤掉失效的，但首次安装仍可能为探测多花十几秒。可用 `mirror` 配置指定自己的线路。
+- 加速站会看到你访问的仓库地址（都是公开仓库）；GitHub 令牌不会发往加速站。
 - 下载走系统 `curl`，Windows 的 Schannel 后端已自动加 `--ssl-no-revoke`；素材包大小取决于来源仓库，首次安装会下载整仓库 tarball。
 - 一次只跑一个写操作（全局串行），下载期间其他行的按钮会禁用，避免状态错乱。
 - 冲突判断是**名称级**的，不做功能语义比对。
@@ -125,6 +155,7 @@ npm pack --pack-destination /path/to/plugins .
 
 ## 更新记录
 
+- **1.3.0**：新增下载线路自动探测与回退（`lib/mirror.js`）：并发探测直连与加速站、按真实速度排序、成功线路持久化并优先复用、失败自动换站；`check` 增加「API → atom → atom 走加速」三级回退，API 被墙时仍能判断更新；新增「一键安装推荐」动作与面板按钮（已装跳过、未托管跳过、缺目录记失败不中断）；面板新增「测速」与下载线路展示。测试增至 47 个，并用真实网络验证了线路切换与一键安装。
 - **1.2.0**：重构为分层模块（`lib/` 12 个文件，单一职责）；安装/更新改为原子替换并清理暂存残留；写操作统一串行；状态文件原子写 + `.bak` 兜底 + 损坏留档；上游错误映射成 429/502 而不是 500；冲突检测按多个候选目录查询并合并去重，快照内数据同源；重装保留原开关状态；`autoUpdate` 缺参不再静默关闭；新增 33 个自动化测试；面板修复安装/更新按钮状态、重复点击、请求超时误报，并加入错误边界；补全中文注释。
 - **1.1.0**：新增同名冲突检测、未托管目录接管、目录缺失提示。
 - **1.0.0**：首个版本：安装、开关、更新、预览。

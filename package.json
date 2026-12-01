@@ -1,8 +1,8 @@
 {
   "name": "dsh-anthropic-skills",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
-  "description": "DeepSeek Harness 插件：安装、预览、开关、更新并检测 Agent Skills 冲突。Install, preview, toggle, update and conflict-check Agent Skills from a GitHub source.",
+  "description": "DeepSeek Harness 插件：安装、预览、开关、更新并检测 Agent Skills 冲突，GitHub 不通时自动切换可用加速地址。Install, preview, toggle, update and conflict-check Agent Skills, with automatic GitHub mirror fallback.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -43,7 +43,9 @@
     "anthropic-skills",
     "claude-skills",
     "skills-manager",
-    "skill-installer"
+    "skill-installer",
+    "github-mirror",
+    "github-proxy"
   ],
   "author": "yexuanzi",
   "license": "MIT",
