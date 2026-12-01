@@ -1,28 +1,7 @@
 {
   "meta": {
     "title": "Anthropic 技能",
-    "description": "从一个 GitHub 来源安装 Agent Skills，逐个开关、直接预览内容，并支持手动或定时自动更新。",
+    "description": "从一个 GitHub 来源安装 Agent Skills，逐个开关、就地预览、手动或定时更新，并自动检测与本地已有技能的同名冲突。",
     "detail": "docs/DETAIL.md"
-  },
-  "ui": {
-    "title": "Anthropic 技能",
-    "subtitle": "安装、预览、开关与更新 Agent Skills",
-    "refresh": "刷新",
-    "check": "检查更新",
-    "updateAll": "更新已安装",
-    "update": "更新",
-    "install": "安装",
-    "remove": "卸载",
-    "cancel": "取消",
-    "autoUpdate": "自动更新",
-    "enabled": "已启用",
-    "disabled": "已停用",
-    "notInstalled": "未安装",
-    "updateAvailable": "有更新",
-    "upToDate": "已是最新",
-    "unmanaged": "未托管",
-    "loading": "加载中…",
-    "previewEmpty": "点技能名可以在这里预览 SKILL.md",
-    "busy": "处理中…"
   }
 }

@@ -1,0 +1,8 @@
+# 统一换行与文本判定：仓库里保存 LF，Windows 检出也保持 LF，
+# 避免 diff 里出现整文件换行变化。
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.webp binary
+*.ico binary

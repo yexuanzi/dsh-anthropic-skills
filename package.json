@@ -1,8 +1,8 @@
 {
   "name": "dsh-anthropic-skills",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
-  "description": "Install, preview, toggle, update, and conflict-check Agent Skills from a GitHub source, with per-skill switches and automatic updates.",
+  "description": "DeepSeek Harness 插件：安装、预览、开关、更新并检测 Agent Skills 冲突。Install, preview, toggle, update and conflict-check Agent Skills from a GitHub source.",
   "type": "module",
   "exports": {
     ".": "./index.js",
@@ -21,6 +21,10 @@
     "README.md",
     "LICENSE"
   ],
+  "scripts": {
+    "test": "node --test",
+    "check": "node --check index.js && node --check client.js && node --test"
+  },
   "dsh": {
     "bundle": { "patch": "./cordis.patch.yml" },
     "client": {
@@ -32,10 +36,14 @@
     "dsh",
     "dsh-plugin",
     "deepseek-harness",
+    "deepseek-harness-plugin",
     "cordis",
+    "cordis-plugin",
     "agent-skills",
     "anthropic-skills",
-    "skills-manager"
+    "claude-skills",
+    "skills-manager",
+    "skill-installer"
   ],
   "author": "yexuanzi",
   "license": "MIT",

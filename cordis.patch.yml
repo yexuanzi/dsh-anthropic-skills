@@ -1,5 +1,5 @@
-# Anthropic skills — installs Agent Skills into the user skill directory, keeps them
-# updated, and toggles them by moving directories in and out of it.
+# dsh-anthropic-skills 的加载补丁：
+# 插入一行插件，并给出默认配置。面板里修改的开关会写入 state.json，优先级高于这里。
 - insert:
     - id: anthropic-skills
       name: dsh-anthropic-skills
