@@ -1,0 +1,28 @@
+{
+  "meta": {
+    "title": "Anthropic skills",
+    "description": "Install Agent Skills from a GitHub source, toggle each one individually, preview its content, and update manually or on a schedule.",
+    "detail": "docs/DETAIL.md"
+  },
+  "ui": {
+    "title": "Anthropic skills",
+    "subtitle": "Install, preview, toggle and update Agent Skills",
+    "refresh": "Refresh",
+    "check": "Check for updates",
+    "updateAll": "Update installed",
+    "update": "Update",
+    "install": "Install",
+    "remove": "Remove",
+    "cancel": "Cancel",
+    "autoUpdate": "Auto-update",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "notInstalled": "Not installed",
+    "updateAvailable": "Update available",
+    "upToDate": "Up to date",
+    "unmanaged": "Unmanaged",
+    "loading": "Loading…",
+    "previewEmpty": "Select a skill name to preview its SKILL.md here",
+    "busy": "Working…"
+  }
+}

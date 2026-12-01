@@ -1,0 +1,8 @@
+# Anthropic skills — installs Agent Skills into the user skill directory, keeps them
+# updated, and toggles them by moving directories in and out of it.
+- insert:
+    - id: anthropic-skills
+      name: dsh-anthropic-skills
+      config:
+        autoUpdate: true
+        checkIntervalHours: 6
