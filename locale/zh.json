@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Anthropic 技能",
-    "description": "从一个 GitHub 来源安装 Agent Skills，逐个开关、就地预览、手动或定时更新，并自动检测与本地已有技能的同名冲突。",
+    "description": "从一个 GitHub 来源安装 Agent Skills，逐个开关、就地预览、手动或定时更新，并自动检测与已安装技能的同名冲突。GitHub 不通时自动切换可用加速地址。",
     "detail": "docs/DETAIL.md"
   }
 }

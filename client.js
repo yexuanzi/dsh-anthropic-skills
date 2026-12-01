@@ -52,11 +52,11 @@ window.__ModuleLoader__.load({
       inlineCode: 'var(--dsw-alias-markdown-inline-code, rgba(128,132,144,0.12))',
     }
 
-    /** 兼容性分组；顺序就是界面顺序。 */
+    /** 兼容性分组；顺序就是界面顺序。描述只讲与自带能力的关系和前提，不预设用户环境。 */
     const GROUPS = [
-      { rating: 'recommend', title: '推荐', hint: '与本地能力互补，可以直接装' },
-      { rating: 'caution', title: '注意', hint: '能装，但有运行环境或行为前提' },
-      { rating: 'avoid', title: '不建议', hint: '与本地 office 家族重复，或面向 Claude 环境' },
+      { rating: 'recommend', title: '推荐', hint: '与 DSH 自带能力互补，通常可以直接装' },
+      { rating: 'caution', title: '注意', hint: '能装，但需要额外的运行时或会改变行为' },
+      { rating: 'avoid', title: '不建议', hint: '与自带能力重复，或依赖 DSH 不具备的运行环境' },
     ]
 
     /**
@@ -639,7 +639,7 @@ window.__ModuleLoader__.load({
           const found = result?.conflicts ?? []
           return {
             tone: found.length > 0 ? 'danger' : 'ok',
-            text: found.length > 0 ? `检测到 ${found.length} 个与本地技能同名的冲突` : '没有检测到同名冲突',
+            text: found.length > 0 ? `检测到 ${found.length} 个同名技能冲突` : '没有检测到同名技能冲突',
             details: found.map((item) => item.summary),
           }
         }
@@ -826,7 +826,7 @@ window.__ModuleLoader__.load({
         conflicts.length > 0
           ? h('div', { role: 'status', 'aria-live': 'polite', style: { ...S.notice, borderColor: T.danger } },
             h('strong', { style: { color: T.danger } }, `检测到 ${conflicts.length} 个同名冲突`),
-            h('span', { style: { color: T.muted } }, '：这些名字本地已经有技能，安装后两者只能有一个生效。'),
+            h('span', { style: { color: T.muted } }, '：这些名字已经被已有技能占用，安装后两者只能有一个生效。'),
             h('ul', { style: S.details }, conflicts.map((item) => h('li', { key: item.name }, item.summary))),
           )
           : null,

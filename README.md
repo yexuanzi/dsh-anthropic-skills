@@ -1,6 +1,6 @@
 # dsh-anthropic-skills
 
-DeepSeek Harness 插件：从一个 GitHub 来源（默认 [anthropics/skills](https://github.com/anthropics/skills)）安装 Agent Skills，逐个开关、就地预览、手动或定时更新，并在安装前**自动检测与本地已有技能的同名冲突**。
+DeepSeek Harness 插件：从一个 GitHub 来源（默认 [anthropics/skills](https://github.com/anthropics/skills)）安装 Agent Skills，逐个开关、就地预览、手动或定时更新，并在安装前**自动检测与已安装技能的同名冲突**。
 
 An Agent Skills manager for DeepSeek Harness: install, preview, toggle, update, and conflict-check skills from a GitHub source.
 
@@ -15,13 +15,13 @@ An Agent Skills manager for DeepSeek Harness: install, preview, toggle, update, 
 | 预览 | 点技能名在该行下方直接渲染 `SKILL.md`（标题、列表、代码块、引用） |
 | 一键安装推荐 | 顶部「一键安装推荐」把评级为**推荐**且还没装的技能一次装好；已装的跳过，来源里缺目录的记为失败，不会让整批中断 |
 | **自动加速** | GitHub 不通时自动探测可用加速地址并按实测速度切换；成功后记住该线路，下次直接用。面板可手动「测速」 |
-| 冲突检测 | 按技能名比对本机已有技能：插件自带（如 `office-*`）、其他文件系统根（agents 根、项目级）、技能目录里未托管的同名目录 |
+| 冲突检测 | 按技能名比对已安装技能：插件自带（如 `office-*`）、其他文件系统根（agents 根、项目级）、技能目录里未托管的同名目录 |
 | 安全删除 | 卸载需二次确认，且只删本插件安装的技能；未托管的同名目录只能「接管」，不会被误删 |
 | 状态以磁盘为准 | 目录被手工挪走时显示「目录缺失」并可一键重装，不会假装仍在启用 |
 
 ## 自动加速怎么工作
 
-GitHub 在国内经常「能连上、下不动」：`codeload.github.com` 握手正常、HEAD 也返回 200，但真正下载时速率极低甚至卡死。所以判定标准不是「连不连得上」，而是**能不能真把字节传下来**：
+部分网络环境下 GitHub 会「能连上、下不动」：`codeload.github.com` 握手正常、HEAD 也返回 200，但真正下载时速率极低甚至卡死。所以判定标准不是「连不连得上」，而是**能不能真把字节传下来**：
 
 1. 安装/更新前并发探测直连与内置加速站，每个地址发一次带 `Range` 的 GET，只取前 16 KB；拿不到 4 KB 的一律淘汰（能挡掉「200 + 错误页」这种假可用）。
 2. 按实测耗时排序，从最快的开始下载；带 `--speed-limit 4096 --speed-time 20`，卡住的连接会很快让位给下一个候选。
@@ -59,7 +59,7 @@ config:
 
 安装后进入 **设置 → 左侧「Anthropic 技能」**：
 
-- 列表按兼容性分为「推荐 / 注意 / 不建议」，每一项都写明与本地能力的关系；
+- 列表按兼容性分为「推荐 / 注意 / 不建议」，每一项都写明与 DSH 自带能力的关系，以及需要什么运行环境前提；
 - 行内开关切换启用状态，即时生效；
 - 「检测冲突」「检查更新」「更新已安装」在顶部工具栏；
 - 点技能名展开 `SKILL.md` 预览，停用状态也能预览。
@@ -112,7 +112,7 @@ index.js            装配入口：读配置、建仓库、挂路由/工具/定�
 lib/hub.js          业务核心：安装、一键安装推荐、更新、开关、卸载、接管、检查、预览、冲突
 lib/mirror.js       加速地址探测、排序与下载回退（含记忆与 TTL）
 lib/state.js        state.json 读写（原子落盘、.bak 恢复、损坏留档、字段校验）
-lib/inventory.js    本地技能清单与同名冲突判定（含并发去重）
+lib/inventory.js    已安装技能清单与同名冲突判定（含并发去重）
 lib/fs.js           文件系统原语（原子替换、暂存清理、路径边界、限量读取、移动降级）
 lib/http.js         curl / tar 封装，探活、错误映射与 Windows Schannel 兼容
 lib/routes.js       两条同源 JSON 路由（方法/类型/体积/跨站校验）

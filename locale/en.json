@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "Anthropic skills",
-    "description": "Install Agent Skills from a GitHub source, toggle each one, preview its SKILL.md in place, update manually or on a schedule, and detect name clashes with locally available skills.",
+    "description": "Install Agent Skills from a GitHub source, toggle each one, preview its SKILL.md in place, update manually or on a schedule, and detect name clashes with already installed skills. Falls back to a working GitHub mirror when direct access fails.",
     "detail": "docs/DETAIL.md"
   }
 }
